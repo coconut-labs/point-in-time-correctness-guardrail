@@ -1,0 +1,80 @@
+---
+title: Point-in-time correctness guardrail
+face: study
+density: gallery
+---
+
+# The bug that makes your model look brilliant
+
+You train a churn model. Offline AUC is 0.99. You ship it. In production it's barely better than
+a coin flip. Nothing was mislabeled, no code threw — the training data was *time-travelled*.
+
+A label is recorded at some moment. To train, you attach features to that label. If you attach a
+feature value that only existed *after* the label's moment, the model gets to see the future — and
+the future, for a churn label, includes the consequences of churning (activity drops, the account
+goes quiet). The feature that "predicts" churn is really an *echo* of it. Offline, that echo looks
+like brilliant prediction. Online, the echo isn't there yet, and the model has nothing.
+
+> **Plain:** the model cheats by peeking at what happened after the thing it's predicting.
+> **Precise:** data leakage from using a feature value not available at the label's event time —
+> a violation of point-in-time correctness.
+
+## Why the usual safeguards don't catch it
+
+Two things are supposed to protect you here, and both fail:
+
+**Schema validation** checks the *shape* — columns, types, nulls. But a leaky training table and a
+correct one have the identical shape. The leak is in *which value* got joined, not in the schema,
+so the contract passes it.
+
+**Offline accuracy** is worse than useless — it's actively misleading. The leak *raises* the score.
+So the metric you'd use to decide "is this pipeline good?" gives the broken pipeline the better mark.
+If you pick by AUC, you pick the bug.
+
+That's the trap: the two signals a team trusts to catch problems are exactly the two that wave this
+one through.
+
+## The mechanism
+
+Point-in-time correctness is a property of the join. The right join is *as-of*: for each label, take
+the most recent feature value **at or before** the label's time. The wrong join — the common one —
+takes the "current" (latest) value, which for most labels is timestamped *after* them.
+
+The guardrail is one line of intent: **no feature may be timestamped after its label.** Given a
+training table with feature and label timestamps, flag every row where `feature_ts > label_ts`.
+
+```
+leaky join   : label at t=40  ─▶  feature at t=95   (35 units of future)  ✗
+as-of join   : label at t=40  ─▶  feature at t=40   (present)             ✓
+
+guardrail: flag rows where feature_ts > label_ts
+```
+
+## What it buys
+
+Same data, joined two ways, scored three ways:
+
+```
+                        leaky join   point-in-time
+point-in-time guardrail   FLAGGED       passes        · catches it
+schema / type contract     passes       passes        · misses it
+offline AUC (5-fold)        0.999        0.771         · REWARDS it
+```
+
+A working 0.77 model; the leak inflates it to a too-good-to-be-true 0.999. Only the guardrail sees it.
+
+---
+
+## Resurfacing
+
+**Say-able:** "Temporal leakage is the one bug where offline accuracy goes *up*, so accuracy can't
+catch it and schema checks can't see it — you need a point-in-time guardrail that asserts no feature
+is timestamped after its label. Same data joined two ways: 0.999 leaked versus 0.771 correct, and the
+guardrail flags every leaked row in a tenth of a millisecond."
+
+**Steal-able:** when a metric can be *improved* by a bug, that metric cannot be the bug's detector —
+you need a structural invariant (here, `feature_ts <= label_ts`) checked independently of the score.
+
+**You can now explain:** what point-in-time correctness is; why a schema contract and offline accuracy
+both fail to catch temporal leakage; and why the fix is an as-of join plus a timestamp invariant, not
+a better model or a stricter schema.

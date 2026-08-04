@@ -1,0 +1,31 @@
+id: point-in-time-correctness-guardrail
+title: Point-in-time correctness guardrail
+track: gallery
+density: gallery
+layer: data-core
+bottleneck_class: B         # point-in-time & lineage correctness
+assumed_ground: none
+
+provenance:
+  domain: Feature stores (Feast / Tecton / Databricks / internal equivalents)
+  quote: "This is important to prevent data leakage, which occurs when you use feature values for model training that were not available at the time the label was recorded."
+  source: Databricks feature-store documentation, "Point-in-time feature joins"
+  source_url: https://docs.databricks.com/aws/en/machine-learning/feature-store/time-series
+  source_date: 2026-06-12
+  note: >
+    Independent prototype inspired by a publicly-stated problem. Not affiliated with any vendor.
+    Ties to the agentic-MLOps atlas's own decision to snapshot features at serve time (FR-2).
+
+dataset: synthetic temporal (deterministic, seed=7) — leakage needs controlled feature timing
+control: pandera type/presence contract + offline AUC (a 5-fold model score)
+
+claim: >
+  The guardrail flags a training set built with future ("current") feature values — 1200/1200
+  rows leaked — that a schema contract passes and that offline AUC actively rewards: the leaked
+  model scores 0.999 vs 0.771 for the point-in-time-correct one. Neither trusted signal catches
+  the leak; the guardrail does, in ~0.1 ms.
+evidence_tier: 4
+tier_note: >
+  Tier 4 — controlled A/B: the same data joined two ways (leaky vs as-of), scored by the guardrail,
+  a real off-the-shelf schema validator, AND a model's offline AUC. The AUC result is the sharp part:
+  the metric people trust to catch problems instead rewards this one.

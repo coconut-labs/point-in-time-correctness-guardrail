@@ -1,0 +1,20 @@
+{
+  "dataset": "synthetic temporal (deterministic, seed=7)",
+  "rows": 1200,
+  "guardrail": {
+    "flags_leaky": true,
+    "leaked_rows": "1200/1200",
+    "passes_asof": true,
+    "latency_ms": 0.13
+  },
+  "schema_control": {
+    "flags_leaky": false,
+    "flags_asof": false
+  },
+  "offline_auc": {
+    "leaky": 0.999,
+    "asof_correct": 0.771,
+    "inflation": 0.228,
+    "metric_rewards_the_bug": true
+  }
+}

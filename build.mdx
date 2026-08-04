@@ -1,0 +1,58 @@
+---
+title: Point-in-time correctness guardrail
+face: build
+density: gallery
+---
+
+# How it's built, and what was decided
+
+## Shape
+
+```
+leakage/generate.py    a deterministic temporal dataset with a real leak structure
+leakage/join.py        asof_join (correct) vs leaky_join (the classic mistake)
+guardrail/pit_check.py flag rows where feature_ts > label_ts
+control/schema_control.py  the off-the-shelf schema contract
+scripts/run.py         join two ways, score with guardrail + schema + a model's AUC
+tests/                 the joins' temporal properties + the guardrail, TDD
+```
+
+## Decisions, and the alternatives rejected
+
+**A structural invariant, not a smarter metric.** The tempting fix is "watch for suspiciously high
+AUC." Rejected: leakage doesn't always spike the metric to 0.99, thresholds are arbitrary, and it's
+reactive. The guardrail instead asserts a *property* — `feature_ts <= label_ts` — that is true of every
+correct row and false of every leaked one, independent of any model or score.
+
+**Score it three ways, including the ones that fail.** The unit could have just shown the guardrail
+working. It's far stronger to run the *real* comparators next to it: a schema contract (passes the leak)
+and an actual trained model's offline AUC (rewards the leak). Showing the two trusted signals fail is the
+argument; the guardrail passing is the punchline.
+
+**Synthetic data, stated plainly.** Temporal leakage needs controlled feature *timing* relative to labels
+— a found dataset rarely gives that cleanly. The generator is deterministic (`seed=7`) and the leak
+structure is documented; the failure mode is real and cited (Databricks, 2026-06-12). The honest tier
+label reflects that: the mechanism is Tier 4 (controlled A/B), the dataset is designed.
+
+**TDD, because the joins are the thing most easily gotten subtly wrong.** Each join has a property a test
+pins: `asof_join` never uses a future feature; `leaky_join` does. Then the guardrail is tested against both.
+
+## A bug the measurement caught
+
+The first as-of join was itself leaky at the boundary. The generator made the feature *at* `t == label_ts`
+a post-outcome value, and `asof_join` (`feature_ts <= label_ts`) picked it up for any label landing exactly
+on a sample step (~1 in 5). The honest model then scored AUC **0.40 — below chance** — which is impossible
+for a genuinely predictive feature, and exactly the tell that the "clean" table wasn't clean. The fix: the
+feature at the label instant is pre-outcome. Honest AUC went to 0.77.
+
+That is the unit's own subject biting the unit: a point-in-time leak hiding inside the anti-leak join,
+found only by reading a number that didn't make sense. A demo that just printed "guardrail works" would
+have shipped it.
+
+## Run it
+
+```bash
+make setup && make test && make run
+```
+
+`$0`, laptop, no GPU, no network. Deterministic; the numbers on the page come from `results/pit.json`.

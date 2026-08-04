@@ -1,0 +1,36 @@
+{
+  "unit": "point-in-time-correctness-guardrail",
+  "title": "Point-in-time correctness guardrail",
+  "tier": 4,
+  "dataset": "synthetic temporal (deterministic, seed=7)",
+  "control": "pandera type/presence contract + offline 5-fold AUC",
+  "provenance": {
+    "quote": "This is important to prevent data leakage, which occurs when you use feature values for model training that were not available at the time the label was recorded.",
+    "source": "Databricks feature-store documentation — Point-in-time feature joins",
+    "source_url": "https://docs.databricks.com/aws/en/machine-learning/feature-store/time-series",
+    "source_date": "2026-06-12"
+  },
+  "result": {
+    "guardrail_flags_leaky": true,
+    "guardrail_passes_asof": true,
+    "leaked_rows": "1200/1200",
+    "schema_control_flags_leaky": false,
+    "offline_auc_leaky": 0.999,
+    "offline_auc_asof_correct": 0.771,
+    "auc_inflation": 0.228,
+    "offline_metric_rewards_the_bug": true,
+    "guardrail_latency_ms": 0.13
+  },
+  "claims": [
+    {"id": "C1", "text": "The guardrail flags 1200/1200 leaked rows (feature timestamped after the label) and passes the point-in-time-correct table.", "tier": 3, "artifact": "results/pit.json"},
+    {"id": "C2", "text": "A type/presence schema contract passes the leaked table — it cannot see that values came from the future.", "tier": 4, "artifact": "results/pit.json"},
+    {"id": "C3", "text": "Offline AUC rewards the leak: leaked 0.999 vs point-in-time-correct 0.771 — accuracy alone picks the broken pipeline.", "tier": 4, "artifact": "results/pit.json"},
+    {"id": "C4", "text": "Guardrail check latency approximately 0.1 ms.", "tier": 3, "artifact": "results/pit.json"}
+  ],
+  "gaps": [
+    "Synthetic data — temporal leakage needs controlled feature timing; the failure mode is real and cited, the numbers are on a designed dataset.",
+    "Detects the timestamp-level leak (feature after label); does not detect subtler leakage through engineered features that encode the future without an obvious timestamp.",
+    "A single feature and a linear model; a real feature store faces many features and joins."
+  ],
+  "reproduce": "make setup && make test && make run"
+}
